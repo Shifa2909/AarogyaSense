@@ -1,0 +1,209 @@
+// Aarogya Health System - Database Schema
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CHW
+  ASHA
+  CLINICIAN
+  ADMIN
+}
+
+enum CaseStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  COMPLETED
+  FORWARDED_TO_CLINICIAN
+  CLOSED
+}
+
+enum AlertLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AlertStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+  READ
+}
+
+model User {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  email         String   @unique
+  phone         String?
+  password      String
+  name          String
+  role          UserRole
+  language      String   @default("en")
+  location      String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relations
+  cases         Case[]
+  diagnoses     Diagnosis[]
+  alerts        Alert[]
+  auditLogs     AuditLog[]
+  
+  @@index([role])
+}
+
+model Patient {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  name              String
+  age               Int
+  gender            String
+  phone             String?
+  village           String?
+  district          String?
+  emergencyContact  String?
+  allergies         String?
+  medicalHistory    String?
+  consentGiven      Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  // Relations
+  cases             Case[]
+  
+  @@index([phone])
+}
+
+model Case {
+  id                String     @id @default(auto()) @map("_id") @db.ObjectId
+  patientId         String     @db.ObjectId
+  userId            String     @db.ObjectId
+  symptoms          String
+  vitalSigns        String?    // JSON string
+  images            String?    // JSON array of image URLs
+  audioRecordings   String?    // JSON array of audio URLs
+  notes             String?
+  location          String?    // GPS coordinates
+  status            CaseStatus @default(PENDING)
+  priority          Int        @default(0)
+  riskLevel         String?    // LOW, MEDIUM, HIGH, CRITICAL
+  riskScore         Int?       // 0-100
+  forwardedBy       String?    // ASHA worker ID who forwarded
+  forwardedAt       DateTime?  // When it was forwarded
+  closedBy          String?    // User ID who closed the case
+  closedAt          DateTime?  // When it was closed
+  isSynced          Boolean    @default(false)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  
+  // Relations
+  patient           Patient    @relation(fields: [patientId], references: [id])
+  user              User       @relation(fields: [userId], references: [id])
+  diagnoses         Diagnosis[]
+  alerts            Alert[]
+  
+  @@index([patientId])
+  @@index([userId])
+  @@index([status])
+  @@index([riskLevel])
+  @@index([priority])
+  @@index([createdAt])
+}
+
+model Diagnosis {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  caseId            String   @db.ObjectId
+  userId            String   @db.ObjectId
+  condition         String
+  confidence        Float
+  riskScore         Float
+  urgency           AlertLevel
+  aiGenerated       Boolean  @default(false)
+  aiModelVersion    String?
+  recommendations   String
+  prescription      String?
+  followUpDate      DateTime?
+  notes             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  // Relations
+  case              Case     @relation(fields: [caseId], references: [id])
+  clinician         User     @relation(fields: [userId], references: [id])
+  
+  @@index([caseId])
+  @@index([userId])
+}
+
+model Alert {
+  id                String      @id @default(auto()) @map("_id") @db.ObjectId
+  caseId            String      @db.ObjectId
+  userId            String      @db.ObjectId
+  level             AlertLevel
+  message           String
+  channels          String      // JSON array: ["sms", "push", "email"]
+  status            AlertStatus @default(PENDING)
+  sentAt            DateTime?
+  deliveredAt       DateTime?
+  readAt            DateTime?
+  failureReason     String?
+  retryCount        Int         @default(0)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  
+  // Relations
+  case              Case        @relation(fields: [caseId], references: [id])
+  recipient         User        @relation(fields: [userId], references: [id])
+  
+  @@index([caseId])
+  @@index([userId])
+  @@index([status])
+  @@index([level])
+}
+
+model AuditLog {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId            String   @db.ObjectId
+  action            String
+  resource          String
+  resourceId        String?
+  details           String?
+  outcome           String?
+  riskLevel         String?
+  ipAddress         String?
+  userAgent         String?
+  timestamp         DateTime @default(now())
+  
+  // Relations
+  user              User     @relation(fields: [userId], references: [id])
+  
+  @@index([userId])
+  @@index([action])
+  @@index([timestamp])
+}
+
+model ModelVersion {
+  id                String   @id @default(auto()) @map("_id") @db.ObjectId
+  name              String
+  version           String
+  type              String   // "image", "audio", "text", "fusion"
+  accuracy          Float?
+  size              Int      // bytes
+  downloadUrl       String
+  isActive          Boolean  @default(false)
+  metadata          String?  // JSON
+  createdAt         DateTime @default(now())
+  
+  @@unique([name, version])
+  @@index([type])
+  @@index([isActive])
+}
